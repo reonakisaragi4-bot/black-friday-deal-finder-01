@@ -5,7 +5,7 @@
 // no randomness: the same repository always stages the same bytes, so the
 // grader's two runs agree.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,9 +37,9 @@ function stageDirectory(name: string): void {
 }
 
 function handIn(): void {
-  // Start from a clean stage so a stale file from an earlier run can never
-  // leak into the hand-in.
-  rmSync(stageDir, { recursive: true, force: true });
+  // The grader hands us an empty writable output dir; just make sure it
+  // exists. Never remove it: its parent directory is not writable by the
+  // grader's user, so removing it fails and the whole run exits 1.
   mkdirSync(stageDir, { recursive: true });
 
   stageDirectory("app");
