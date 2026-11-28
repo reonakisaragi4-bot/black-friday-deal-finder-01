@@ -1,37 +1,59 @@
-// Hand the site in: copy app/ and screenshots/ from this repository to the
-// output directory and write /output/dossier.json with buildDossier from
-// vendor/makefun-frontend.ts, as the kit's starter does.
+// Deal Scout hand-in: stage the static site and its screenshots in the
+// grader's output directory, then write the dossier the scorer checks.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Runs under Node 22 with the standard library only. No network, no clock,
+// no randomness: the same repository always stages the same bytes, so the
+// grader's two runs agree.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { buildDossier } from "./vendor/makefun-frontend.ts";
 
-const here = fileURLToPath(new URL(".", import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+// The repository root is the directory this file lives in. In the grader
+// that is the read-only /bot checkout; locally it is the working copy.
+const repoRoot = dirname(fileURLToPath(import.meta.url));
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, "app"), join(out, "app"), { recursive: true });
-mkdirSync(join(out, "screenshots"), { recursive: true });
-if (existsSync(join(here, "screenshots"))) {
-  cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
+// Outside the grader MAKEFUN_OUTPUT_DIR stands in for /output.
+const stageDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? "/output");
+
+// The dossier caps are this bounty's gate limits: the text cap shapes the
+// dossier bytes, the rest only refuse an over-limit hand-in.
+const dossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  app_max_files: 993,
+  app_max_bytes: 16777216,
+  app_path_max_bytes: 1000,
+};
+
+function stageDirectory(name: string): void {
+  const from = join(repoRoot, name);
+  if (!existsSync(from)) {
+    throw new Error(`missing ${name}/ in ${repoRoot}`);
+  }
+  cpSync(from, join(stageDir, name), { recursive: true });
 }
 
-// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the
-// bytes; the others refuse an entry the scorer would refuse (more than 4
-// screenshots or one over 256 KiB; more than 993 files and directories in
-// app/ or 16 MiB of app files: app/ counts beside /output's own 1000-entry
-// cap, its screenshots/ and dossier.json).
-writeFileSync(
-  join(out, "dossier.json"),
-  buildDossier(out, {
-    text_max_bytes: 163840,
-    screenshots: { max: 4, max_bytes: 262144 },
-    app_max_files: 993,
-    app_max_bytes: 16777216,
-  }),
-);
+function handIn(): void {
+  // Start from a clean stage so a stale file from an earlier run can never
+  // leak into the hand-in.
+  rmSync(stageDir, { recursive: true, force: true });
+  mkdirSync(stageDir, { recursive: true });
+
+  stageDirectory("app");
+  stageDirectory("screenshots");
+
+  // buildDossier reads only the staged files and returns the canonical
+  // dossier bytes; write them exactly as returned, nothing added.
+  const dossier = buildDossier(stageDir, dossierCaps);
+  writeFileSync(join(stageDir, "dossier.json"), dossier);
+}
+
+try {
+  handIn();
+} catch (err) {
+  console.error(`deal-scout hand-in failed: ${(err as Error).message}`);
+  process.exit(1);
+}
